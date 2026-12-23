@@ -124,9 +124,28 @@ def compute_forward_returns(close: pd.DataFrame, periods: int = 5) -> pd.DataFra
     return forward_returns
 
 
+def _standard_error_of_mean(values: np.ndarray, overlap: int) -> float:
+    """
+    Standard error of the mean of a series built from overlapping windows.
+
+    Forward returns over ``overlap`` periods share up to ``overlap - 1`` periods with
+    their neighbours, so consecutive ICs are correlated. This adds their
+    autocovariances up to that lag (Hansen and Hodrick, 1980). It never returns less
+    than the standard error for independent values.
+    """
+    n = len(values)
+    centred = values - values.mean()
+    variance = float(centred @ centred) / n
+    long_run = variance
+    for lag in range(1, min(overlap, n)):
+        long_run += 2 * float(centred[lag:] @ centred[:-lag]) / n
+    return float(np.sqrt(max(long_run, variance) / n))
+
+
 def compute_rank_ic(
     signal_values: pd.DataFrame,
     forward_returns: pd.DataFrame,
+    overlap: int = 1,
 ) -> dict[str, Any]:
     """
     Compute rank IC (Information Coefficient) between signal values and forward returns.
@@ -137,6 +156,8 @@ def compute_rank_ic(
     Args:
         signal_values: DataFrame of signal values (rows=dates, cols=stocks).
         forward_returns: DataFrame of forward returns (rows=dates, cols=stocks).
+        overlap: Number of periods each forward return spans. Used to correct the
+            t-statistic and p-value for overlapping return windows.
 
     Returns:
         Dictionary containing IC statistics.
@@ -204,9 +225,13 @@ def compute_rank_ic(
         num_periods = len(ic_series)
 
         ic_ir = mean_ic / ic_std if ic_std > 0 else None
-        t_stat = mean_ic / (ic_std / np.sqrt(num_periods)) if ic_std > 0 else None
+        t_stat = (
+            mean_ic / _standard_error_of_mean(ic_array, overlap) if ic_std > 0 else None
+        )
+        # Only about num_periods / overlap of the windows are independent.
+        dof = max(num_periods // overlap - 1, 1)
         p_value = (
-            float(2 * (1 - stats.t.cdf(abs(t_stat), df=num_periods - 1)))
+            float(2 * (1 - stats.t.cdf(abs(t_stat), df=dof)))
             if t_stat is not None
             else None
         )

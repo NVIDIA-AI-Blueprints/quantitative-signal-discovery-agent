@@ -276,7 +276,9 @@ async def signal_optimizer_function(config: SignalOptimizerConfig, builder: Buil
         with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
             warnings.filterwarnings("ignore", category=RuntimeWarning)
             forward_returns = compute_forward_returns(close, periods=config.forward_periods)
-            ic_results = compute_rank_ic(signal_values, forward_returns)
+            ic_results = compute_rank_ic(
+                signal_values, forward_returns, overlap=config.forward_periods
+            )
         ic_results["selected_signal"] = selected_signal
         return ic_results
 

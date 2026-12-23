@@ -145,6 +145,28 @@ class TestComputeRankIC:
         assert result["t_stat"] == pytest.approx(0.0)
         assert result["p_value"] == pytest.approx(1.0)
 
+    def test_overlapping_returns_do_not_make_noise_significant(self):
+        """A persistent random signal should pass p < 0.05 about 5% of the time."""
+        rng = np.random.default_rng(0)
+        periods, trials = 5, 60
+        naive = corrected = 0
+        for _ in range(trials):
+            close = pd.DataFrame(100 * np.exp(rng.normal(0, 0.02, (250, 20)).cumsum(axis=0)))
+            signal = pd.DataFrame(rng.normal(size=(250, 20))).ewm(span=60).mean()
+            forward = compute_forward_returns(close, periods=periods)
+            naive += compute_rank_ic(signal, forward)["p_value"] < 0.05
+            corrected += compute_rank_ic(signal, forward, overlap=periods)["p_value"] < 0.05
+        assert naive / trials > 0.2
+        assert corrected / trials < 0.15
+
+    def test_overlap_of_one_keeps_the_ordinary_t_stat(self):
+        rng = np.random.default_rng(1)
+        signal = pd.DataFrame(rng.normal(size=(100, 20)))
+        returns = pd.DataFrame(rng.normal(size=(100, 20)))
+        result = compute_rank_ic(signal, returns, overlap=1)
+        expected = result["mean_ic"] / (result["ic_std"] / np.sqrt(result["num_periods"]))
+        assert result["t_stat"] == pytest.approx(expected)
+
     def test_no_common_dates(self):
         """Disjoint date ranges → None metrics, 0 periods."""
         dates_a = pd.date_range("2020-01-01", periods=30, freq="B")
